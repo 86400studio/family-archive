@@ -126,7 +126,7 @@ async function saveFile(b,photo){
   const row=(photo?photos:records).find(r=>r.id===b.dataset.id);
   const name=photo?downloadName('Passport photo',row.filename,[destination(row.id).name]):fileName(row,b.dataset.place);
   b.disabled=true;
-  notify('Preparing download?');
+  notify('Preparing download…');
   try{
     const blob=await Archive.read(row,photo?'photos':'records');
     if(!b.isConnected || role==='out')return;
@@ -198,7 +198,7 @@ async function render(focus=false) {
     const linked=linkedPlace(row,placeId);
     show(r.title,(linked?'<p class="file-location">Filed under '+escapeHtml(pathName(linked))+'</p>':'')+'<div class="reader-bar">'+button('Close','close-preview')+download(r,placeId)+'</div><div class="viewer"></div>');
     const viewer=dialogBody.querySelector('.viewer');
-    viewer.textContent='Opening document?';
+    viewer.textContent='Opening document…';
     Archive.read(r,'records').then(blob=>{
       if(!viewer.isConnected || !dialog.open || role==='out')return;
       viewer.replaceChildren();disposeReader=mountReader(viewer,{...r,blob});
