@@ -167,4 +167,6 @@ dialog:has(.viewer) h2 { padding: 16px 18px; margin: 0; align-self: center; font
   .viewer { flex: 1; height: auto; }
 }
 .folder-tools { display: flex; flex-wrap: wrap; gap: .5rem; padding: .65rem 0; }
+.disclosure.locked:disabled { cursor: default; opacity: 1; color: var(--muted); background: transparent; }
+[data-action="enter-uploader"] { margin-bottom: 16px; }
 .portrait { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }

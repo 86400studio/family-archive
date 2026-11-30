@@ -15,7 +15,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;'
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const dialogBody = document.querySelector('#dialog-body');
-let role = 'out';
+let role = 'out', personalSection=null;
 let previewOrigin = null;
 let records = [], photos = [], toastTimer;
 const urls = new Map();
@@ -49,6 +49,7 @@ function disposeURLs() {
 async function reload() {
   const snapshot=await Archive.catalog();
   if(role==='out')return;
+  personalSection=snapshot.scope||null;
   destinations=snapshot.folders;
   people=destinations.filter(p=>p.parent==='family').sort(compareEntries);
   topics=destinations.filter(p=>p.id!=='family' && !p.parent).sort(compareEntries);
@@ -56,6 +57,7 @@ async function reload() {
 }
 function avatar(person) {
   const saved=photos.find(p=>p.id===person.id);
+  if(!saved && role==='member')return '<span class="hint">No passport photo yet</span>';
   if(!saved)return button('<span class="placeholder-photo" aria-hidden="true">'+icon('portrait')+'</span> Upload passport photo','photo',person.id,'missing-photo');
   return button('<img class="portrait" data-photo="'+person.id+'" alt=""> Download passport photo','download-photo',person.id,'avatar');
 }
@@ -116,6 +118,7 @@ async function write(store,next,expected,report) {
 function symbol(name) { return '<span class="symbol">'+icon(name)+'</span>'; }
 function disclosure(item, expanded, content, nested = false) {
   const heading = nested ? 'h3' : 'h2';
+  if(item.locked)return '<section class="branch '+(nested?'member':'category')+'"><'+heading+'><button type="button" class="disclosure locked" disabled><span class="section-name">'+escapeHtml((item.number?item.number+'. ':'')+item.name)+'</span><span class="count">Locked</span></button></'+heading+'></section>';
   const detail = item.detail ? '<span class="detail">' + escapeHtml(item.detail) + '</span>' : '';
   const children=destinations.filter(p=>p.parent===item.id);
   const files=activeFor(item.id).length;
@@ -149,7 +152,7 @@ function branchRows(place,selectedPath) {
 function home(selected) {
   const selectedPath=new Set(trail(selected).map(p=>p.id));
   if(selected==='family'||[...selectedPath].some(id=>people.some(p=>p.id===id)))selectedPath.add('family');
-  return '<div class="intro"><h1>Document library</h1><p>Choose a family member or topic to see their documents.</p></div><div class="accordion">'+
+  return '<div class="intro"><h1>Document library</h1><p>'+(role==='member'?'Your documents are in your family section. Other sections are locked.':'Choose a family member or topic to see their documents.')+'</p></div>'+(role==='master'?button('Enter uploader view','enter-uploader','','primary'):'')+'<div class="accordion">'+
     [family,...topics].map(p=>{
       const open=selectedPath.has(p.id);
       return disclosure({...p,number:undefined},open,open?branchRows(p,selectedPath):'');
@@ -220,7 +223,7 @@ function docRow(row,place) {
   const r=fileFor(row);
   const title=(row.number?row.number+'. ':'')+escapeHtml(row.title);
   let actions;
-  if(r.pending)actions=button('Upload','fill',r.id,'primary');
+  if(r.pending)actions=role==='member'?'':button('Upload','fill',r.id,'primary');
   else {
     actions='<a class="btn primary" href="#view/'+place+'/'+row.id+'">Open</a>'+download(r,place);
     if(role==='owner')actions+=button('Manage','manage',r.id);
@@ -233,7 +236,7 @@ function removedView() {
   return libraryLink+'<div class="heading"><div><h1>Recently removed</h1><p class="sub">Restore documents for up to 30 days.</p></div></div><div class="list">'+(items.map(r=>'<article class="record">'+symbol('file')+'<div class="data"><strong>'+escapeHtml(r.title)+'</strong><p class="meta">'+r.places.map(id=>escapeHtml(destination(id).name)).join(' · ')+'</p></div>'+button('Restore','restore',r.id)+'</article>').join('')||'<p class="empty">No recently removed documents.</p>')+'</div>';
 }
 function signIn() {
-  return '<div class="heading"><h1>Open your library</h1></div><section class="panel"><p>Enter your family access key to see the documents.</p><form id="login"><label>Access key<input name="key" type="password" required autocomplete="off"></label>'+formStatus+'<p class="error" role="alert"></p><button class="btn primary">Sign in</button></form></section>';
+  return '<div class="heading"><h1>Open your library</h1></div><section class="panel"><p>Enter your password to see your documents.</p><form id="login"><label>Password<input name="key" type="password" required autocomplete="off"></label>'+formStatus+'<p class="error" role="alert"></p><button class="btn primary">Sign in</button></form></section>';
 }
 async function render(focus=false) {
   if(disposeReader){disposeReader();disposeReader=null;}
@@ -247,7 +250,7 @@ async function render(focus=false) {
 
   if(role==='out') main.innerHTML=signIn();
   else if(page==='removed' && role==='owner') main.innerHTML=removedView();
-  else if(!page || page==='library' || (page==='collection' && (place || placeId==='family')) || (page==='view' && r)) {
+  else if(!page || page==='library' || (page==='collection' && ((place && !place.locked) || placeId==='family')) || (page==='view' && r)) {
     main.innerHTML=home(placeId);
   } else main.innerHTML=libraryLink+'<p class="empty">This view is unavailable. Return to the library to find a document.</p>';
   if(page==='view' && r && role!=='out') {
@@ -357,7 +360,7 @@ function uploaderForm(action,id) {
   };
 }
 function signOut(){
-  Archive.logout();role='out';records=[];photos=[];topics=[];people=[];destinations=[];previewOrigin=null;
+  Archive.logout();role='out';personalSection=null;records=[];photos=[];topics=[];people=[];destinations=[];previewOrigin=null;
   if(dialog.open)dialog.close();dialogBody.replaceChildren();history.replaceState(null,'','#library');render(true);
 }
 document.querySelector('#access').onclick=signOut;
@@ -367,6 +370,7 @@ async function signInWith(form,owner,report){
   role=await Archive.login(key,owner);
   report('Loading your documents…');
   try{await reload();}catch(e){signOut();throw e;}
+  if(role==='member' && personalSection)history.replaceState(null,'','#collection/'+personalSection);
   await render(true);
 }
 function closePreview() {
@@ -401,14 +405,15 @@ document.addEventListener('click',e=>{
   }
   if(action==='close-preview'){closePreview();return;}
   if(action==='close'){dialog.close();return;}
-  if(role!=='owner' && (action==='fill'||action==='photo')){
+  if(role==='master' && ['enter-uploader','fill','photo'].includes(action)){
     const label=action==='photo'?destination(id)?.name:records.find(r=>r.id===id)?.title;
-    show('Uploader access',submitForm('Continue','<p>'+escapeHtml(label||'')+'</p><label>Uploader key<input name="key" type="password" required autocomplete="off"></label>'));
+    show('Uploader access',submitForm('Continue','<p>'+escapeHtml(label||'Re-enter the password you used to sign in.')+'</p><label>Master password<input name="key" type="password" required autocomplete="off"></label>'));
     const form=dialogBody.querySelector('form');
     form.onsubmit=async event=>{
       event.preventDefault();
-      await runForm(form,'Checking uploader key…',async report=>{
-        await signInWith(form,true,report);uploaderForm(action,id);
+      await runForm(form,'Checking master password…',async report=>{
+        await signInWith(form,true,report);
+        if(action==='enter-uploader'){dialog.close();notify('Uploader view is open.');}else uploaderForm(action,id);
       });
     };
     return;
