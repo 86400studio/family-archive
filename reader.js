@@ -79,7 +79,7 @@ function mountReader(container, record) {
   async function openText() {
     let text;
     if(ext==='docx') {
-      const {unzipSync,strFromU8}=await import('./vendor/fflate/browser.js');
+      const {unzipSync,strFromU8}=await import(new URL('vendor/fflate/browser.js',readerAssets).href);
       const parts=unzipSync(new Uint8Array(await record.blob.arrayBuffer()),{filter:file=>file.name==='word/document.xml' && file.originalSize<32000000});
       if(!parts['word/document.xml']) throw Error('Missing document text');
       const xml=new DOMParser().parseFromString(strFromU8(parts['word/document.xml']),'application/xml');
