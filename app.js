@@ -161,13 +161,13 @@ function linkedPlace(row,place) {
   if(people.some(p=>p.id===place))return row.places.find(id=>topics.some(t=>t.id===id));
 }
 function docRow(row,place) {
-  const r=fileFor(row), link=linkedPlace(row,place);
+  const r=fileFor(row);
   const title=(row.number?row.number+'. ':'')+escapeHtml(row.title);
   let actions;
   if(r.pending)actions=button('Upload','fill',r.id,'primary');
   else {
     actions='<a class="btn primary" href="#view/'+place+'/'+row.id+'">Open</a>'+download(r,place);
-    if(role==='owner' && !link)actions+=button('Manage','manage',r.id);
+    if(role==='owner')actions+=button('Manage','manage',r.id);
   }
   return '<article class="record">'+symbol('file')+'<div class="data"><strong>'+title+'</strong>'+
     (r.pending?'<small>In progress</small>':'')+'</div><div class="commands">'+actions+'</div></article>';
@@ -229,7 +229,9 @@ function uploaderForm(action,id) {
   if(role!=='owner')return;
   const record=records.find(r=>r.id===id);
   if(action==='manage' && record && !record.removed) {
-    show(record.title,'<p>'+escapeHtml(record.filename)+'</p><div class="tools">'+button('Replace file','replace',id)+button('Edit details','edit',id)+button('Remove document','remove',id,'danger')+button('Close','close')+'</div>');return;
+    const shared=record.places.length>1 || records.some(row=>row.target===record.id && !row.removed);
+    const scope=shared?'<p>Changes apply everywhere this document appears.</p>':'';
+    show(record.title,'<p>'+escapeHtml(record.filename)+'</p>'+scope+'<div class="tools">'+button('Replace file','replace',id)+button('Edit details','edit',id)+button('Remove document','remove',id,'danger')+button('Close','close')+'</div>');return;
   }
   const person=people.find(p=>p.id===id);
   const kinds={
@@ -250,7 +252,7 @@ function uploaderForm(action,id) {
   if(action==='fill')fields='<p>'+escapeHtml(record.title)+'</p>'+fileField(accepted);
   if(action==='edit')fields=titleField(record.title)+placements(record.places);
   if(action==='replace')fields='<p>Replace the file for <strong>'+escapeHtml(record.title)+'</strong> everywhere it appears.</p>'+fileField(accepted,'New file');
-  if(action==='remove'||action==='restore')fields='<p><strong>'+escapeHtml(record.title)+'</strong> '+(action==='remove'?'will be removed from':'will appear again under')+' '+record.places.map(p=>escapeHtml(destination(p).name)).join(', ')+'.</p>';
+  if(action==='remove'||action==='restore')fields='<p><strong>'+escapeHtml(record.title)+'</strong> '+(action==='remove'?'will be removed from every folder where it appears, including':'will appear again under')+' '+record.places.map(p=>escapeHtml(destination(p).name)).join(', ')+'.</p>';
   if(photo)fields='<p>Choose a passport-size JPEG or PNG for '+escapeHtml(person.name)+'. The icon uses a cropped thumbnail. Downloading keeps the original photo.</p>'+fileField('.jpg,.jpeg,.png','Choose passport photo');
   show(kinds[action][0],submitForm(kinds[action][1],fields,action==='remove'));
   const form=dialogBody.querySelector('form');
