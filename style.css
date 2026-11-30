@@ -89,7 +89,23 @@ label, legend { font-weight: 600; }
 label input:not([type=checkbox]) { display: block; margin-top: 5px; width: 100%; min-height: 44px; border: 1px solid #a5b6bb; border-radius: 7px; padding: 8px; }
 fieldset { border: 1px solid var(--rule); border-radius: 8px; gap: 5px; }
 fieldset label { font-weight: 400; }
-.error:empty { display: none; }
+.error:empty, .work-status:empty { display: none; }
+.work-status, .download-status, .working {
+  color: var(--muted); font-size: .94rem; overflow-wrap: anywhere;
+}
+.work-status:not(:empty), .working {
+  display: flex; align-items: center; gap: .55rem;
+}
+.work-status:not(:empty)::before, .working::before {
+  content: ""; width: .9em; height: .9em; flex: 0 0 auto; border-radius: 50%;
+  border: 2px solid #c4dcdc; border-top-color: var(--accent);
+  animation: library-spin .85s linear infinite;
+}
+.download-status { flex-basis: 100%; }
+@keyframes library-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .work-status:not(:empty)::before, .working::before { animation: none; }
+}
 #notice:not(:empty) { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; padding: 10px 16px; border-radius: 8px; color: white; background: #203b43; }
 @media(max-width:600px) {
   .wrap { width: calc(100% - 28px); }

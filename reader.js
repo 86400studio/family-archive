@@ -8,7 +8,7 @@ function mountReader(container, record) {
   const ext=suffix(record.filename);
   const status=document.createElement('p');
   status.setAttribute('role','status');
-  status.className='reader-status';
+  status.className='reader-status working';
   status.textContent='Opening document…';
   const toolbar=document.createElement('div');
   toolbar.className='reader-tools';
@@ -25,7 +25,7 @@ function mountReader(container, record) {
   function error(message) {
     if (!current()) return;
     sheet.replaceChildren(); toolbar.replaceChildren();
-    status.hidden=false;status.textContent=message;
+    status.classList.remove('working');status.hidden=false;status.textContent=message;
   }
   async function openPDF() {
     const base=new URL('./vendor/pdfjs/',readerAssets).href;
@@ -46,7 +46,8 @@ function mountReader(container, record) {
     async function draw() {
       const version=++revision;
       paint?.cancel();
-      prev.disabled=number<=1;next.disabled=number>=pdf.numPages;
+      prev.disabled=next.disabled=zoom.disabled=true;
+      status.classList.add('working');status.hidden=false;status.textContent='Opening page '+number+'…';
       counter.textContent='Page '+number+' of '+pdf.numPages;
       zoom.textContent=zoomed?'Fit width':'Zoom in';
       try {
@@ -64,6 +65,7 @@ function mountReader(container, record) {
         await paint.promise;
         if (!current() || version!==revision) return;
         sheet.replaceChildren(canvas);sheet.scrollTo(0,0);status.hidden=true;
+        prev.disabled=number<=1;next.disabled=number>=pdf.numPages;zoom.disabled=false;
         const text=await page.getTextContent();
         if (current() && version===revision && text.items.length) {
           const description=document.createElement('p');description.className='reader-transcript';
@@ -89,6 +91,7 @@ function mountReader(container, record) {
     } else text=await record.blob.text();
     if (!current()) return;
     const article=document.createElement('pre');article.textContent=text;sheet.append(article);
+    status.classList.remove('working');
     if(ext==='docx')status.textContent='Text preview · Download for the original layout.';
     else status.hidden=true;
   }

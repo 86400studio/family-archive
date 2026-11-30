@@ -64,12 +64,53 @@ async function loadPortrait(img) {
   try {const blob=await Archive.read(p,'photos');if(img.isConnected)img.src=fileURL(blob);}
   catch {if(img.isConnected)img.remove();}
 }
-async function write(store,next,expected) {
+// Keep feedback inside the active form, including when it is in a modal dialog.
+const formStatus='<p class="work-status" role="status" aria-live="polite"></p>';
+async function runForm(form,message,operation) {
+  if(form.dataset.working)return;
+  const status=form.querySelector('.work-status');
+  const error=form.querySelector('.error');
+  const controls=Array.from(form.elements).filter(control=>!control.disabled);
+  const report=text=>{if(status.textContent!==text)status.textContent=text;};
+  form.dataset.working='true';
+  controls.forEach(control=>control.disabled=true);
+  error.textContent='';
+  report(message);
+  try {await operation(report);}
+  catch(e) {
+    const field=form.isConnected?error:main.querySelector('#login .error');
+    if(field)field.textContent=e.message||'Something went wrong. Please try again.';
+  } finally {
+    report('');
+    controls.forEach(control=>control.disabled=false);
+    delete form.dataset.working;
+  }
+}
+async function refreshAfterSave(report,finish) {
+  report('Updating the library…');
+  try {await reload();}
+  catch(e) {
+    show('Change saved',submitForm('Refresh library','<p>Your change was saved. Refresh the list to see it.</p>'));
+    const retryForm=dialogBody.querySelector('form');
+    retryForm.onsubmit=event=>{
+      event.preventDefault();
+      runForm(retryForm,'Updating the library…',retry=>refreshAfterSave(retry,finish));
+    };
+    return;
+  }
+  dialog.close();
+  await finish();
+}
+async function write(store,next,expected,report) {
   const table=store==='photos'?'photos':'records';
   const old=records.find(r=>r.id===next.id);
   const mode=next.removed?'remove':table==='records' && old?.removed?'restore':'save';
   const details={table,id:next.id,title:next.title,places:next.places,expected,mode,operation:crypto.randomUUID()};
-  if(next.blob)details.receipts=await Archive.upload(next.blob,next.filename,percent=>{const field=dialogBody.querySelector('.error');if(field)field.textContent='Saving both copies · '+percent+'%';});
+  if(next.blob){
+    report('Preparing file…');
+    details.receipts=await Archive.upload(next.blob,next.filename,percent=>report('Saving both copies · '+percent+'%'));
+    report('Finishing your upload…');
+  }
   await Archive.save('item',details);
 }
 function symbol(name) { return '<span class="symbol">'+icon(name)+'</span>'; }
@@ -125,15 +166,28 @@ function download(r,placeId){
 async function saveFile(b,photo){
   const row=(photo?photos:records).find(r=>r.id===b.dataset.id);
   const name=photo?downloadName('Passport photo',row.filename,[destination(row.id).name]):fileName(row,b.dataset.place);
+  if(b.disabled)return;
   b.disabled=true;
-  notify('Preparing download…');
+  let status=b.nextElementSibling;
+  if(!status?.classList.contains('download-status')){
+    status=document.createElement('span');
+    status.className='download-status';
+    status.setAttribute('role','status');
+    b.after(status);
+  }
+  status.classList.add('working');
+  status.textContent='Preparing download…';
   try{
-    const blob=await Archive.read(row,photo?'photos':'records');
+    const blob=await Archive.read(row,photo?'photos':'records',percent=>{
+      status.textContent=percent===100?'Checking file…':'Preparing download · '+percent+'%';
+    });
     if(!b.isConnected || role==='out')return;
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-    notify('Download ready.');
-  }catch(e){notify(e.message);}finally{b.disabled=false;}
+    status.textContent='Download started.';
+    setTimeout(()=>{if(status.textContent==='Download started.')status.remove();},4500);
+  }catch(e){status.textContent=e.message||'Download failed. Please try again.';}
+  finally{status.classList.remove('working');b.disabled=false;}
 }
 function folderForm(action,id) {
   const folder=destination(id);
@@ -146,14 +200,16 @@ function folderForm(action,id) {
   show(title,submitForm(remove?'Remove folder':'Save folder',fields,remove));
   const form=dialogBody.querySelector('form');
   form.onsubmit=async event=>{
-    event.preventDefault();const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
-    try {
+    event.preventDefault();
+    await runForm(form,remove?'Removing folder…':'Saving folder…',async report=>{
       const next=create?crypto.randomUUID():id;
       await Archive.save('folder',{mode:create?'create':remove?'remove':'rename',id:next,parent:create?id:undefined,name:form.elements.name?.value,expected:create?0:folder.version,operation:crypto.randomUUID()});
-      await reload();dialog.close();
-      const selected=remove?folder.parent:next;
-      history.replaceState(null,'',selected?'#collection/'+selected:'#library');await render();notify(remove?'Folder removed.':'Folder saved.');
-    }catch(e){form.querySelector('.error').textContent=e.message;submit.disabled=false;}
+      await refreshAfterSave(report,async ()=>{
+        const selected=remove?folder.parent:next;
+        history.replaceState(null,'',selected?'#collection/'+selected:'#library');
+        await render();notify(remove?'Folder removed.':'Folder saved.');
+      });
+    });
   };
 }
 function linkedPlace(row,place) {
@@ -177,7 +233,7 @@ function removedView() {
   return libraryLink+'<div class="heading"><div><h1>Recently removed</h1><p class="sub">Restore documents for up to 30 days.</p></div></div><div class="list">'+(items.map(r=>'<article class="record">'+symbol('file')+'<div class="data"><strong>'+escapeHtml(r.title)+'</strong><p class="meta">'+r.places.map(id=>escapeHtml(destination(id).name)).join(' · ')+'</p></div>'+button('Restore','restore',r.id)+'</article>').join('')||'<p class="empty">No recently removed documents.</p>')+'</div>';
 }
 function signIn() {
-  return '<div class="heading"><h1>Open your library</h1></div><section class="panel"><p>Enter your family access key to see the documents.</p><form id="login"><label>Access key<input name="key" type="password" required autocomplete="off"></label><p class="error" role="alert"></p><button class="btn primary">Sign in</button></form></section>';
+  return '<div class="heading"><h1>Open your library</h1></div><section class="panel"><p>Enter your family access key to see the documents.</p><form id="login"><label>Access key<input name="key" type="password" required autocomplete="off"></label>'+formStatus+'<p class="error" role="alert"></p><button class="btn primary">Sign in</button></form></section>';
 }
 async function render(focus=false) {
   if(disposeReader){disposeReader();disposeReader=null;}
@@ -198,11 +254,16 @@ async function render(focus=false) {
     const linked=linkedPlace(row,placeId);
     show(r.title,(linked?'<p class="file-location">Filed under '+escapeHtml(pathName(linked))+'</p>':'')+'<div class="reader-bar">'+button('Close','close-preview')+download(r,placeId)+'</div><div class="viewer"></div>');
     const viewer=dialogBody.querySelector('.viewer');
-    viewer.textContent='Opening document…';
-    Archive.read(r,'records').then(blob=>{
+    const status=document.createElement('p');
+    status.className='reader-status working';
+    status.setAttribute('role','status');
+    viewer.append(status);status.textContent='Opening document…';
+    Archive.read(r,'records',percent=>{
+      status.textContent=percent===100?'Checking file…':'Opening document · '+percent+'%';
+    }).then(blob=>{
       if(!viewer.isConnected || !dialog.open || role==='out')return;
       viewer.replaceChildren();disposeReader=mountReader(viewer,{...r,blob});
-    }).catch(e=>{if(viewer.isConnected)viewer.textContent=e.message;});
+    }).catch(e=>{if(viewer.isConnected){status.classList.remove('working');status.textContent=e.message;}});
   } else if(focus) main.focus({preventScroll:true});
   main.querySelectorAll('img[data-photo]').forEach(loadPortrait);
   document.title=(main.querySelector('h1')?.textContent||'Library')+' · Family Archive';
@@ -213,7 +274,7 @@ function show(title,body) {
 }
 const cancel = button('Cancel','close');
 function submitForm(label,fields,danger=false) {
-  return '<form id="edit-form">'+fields+'<p class="error" role="alert"></p><div class="commands"><button class="btn '+(danger?'danger':'primary')+'" type="submit">'+label+'</button>'+cancel+'</div></form>';
+  return '<form id="edit-form">'+fields+formStatus+'<p class="error" role="alert"></p><div class="commands"><button class="btn '+(danger?'danger':'primary')+'" type="submit">'+label+'</button>'+cancel+'</div></form>';
 }
 function placements(selected) {
   const choices=destinations.filter(p=>p.id!=='family').map(p=>'<label><input type="checkbox" name="places" value="'+p.id+'" '+(selected.includes(p.id)?'checked':'')+'>'+escapeHtml(pathName(p.id))+'</label>').join('');
@@ -261,12 +322,10 @@ function uploaderForm(action,id) {
   };
   form.onsubmit=async e=>{
     e.preventDefault();
-    const submit=form.querySelector('[type=submit]');
-    if(submit.disabled||role!=='owner')return;
-    const error=form.querySelector('.error');
-    submit.disabled=true; error.textContent='';
+    if(form.dataset.working||role!=='owner')return;
     const data=new FormData(form);
-    try {
+    const message=action==='restore'?'Restoring document…':action==='remove'?'Removing document…':'Saving changes…';
+    await runForm(form,message,async report=>{
       const file=data.get('file');
       let blob;
       if(file) {
@@ -278,7 +337,7 @@ function uploaderForm(action,id) {
           image.close();
         }
       }
-      if(photo)await write('photos',{id,filename:file.name,blob},oldPhoto?.version||0);
+      if(photo)await write('photos',{id,filename:file.name,blob},oldPhoto?.version||0,report);
       else {
         const next=adding?{id:crypto.randomUUID()}:{...record};
         if(adding||action==='edit') {
@@ -289,10 +348,12 @@ function uploaderForm(action,id) {
         if(file){next.filename=file.name;next.blob=blob;delete next.pending;}
         if(action==='remove')next.removed=Date.now();
         if(action==='restore')delete next.removed;
-        await write('documents',next,adding?0:record.version);
+        await write('documents',next,adding?0:record.version,report);
       }
-      await reload();dialog.close();await render();notify(photo?'Photo saved.':action==='remove'?'Document moved to Recently removed.':action==='restore'?'Document restored.':'Document saved.');
-    }catch(err){error.textContent=err.message||'Unable to save. Try again.';submit.disabled=false;}
+      await refreshAfterSave(report,async ()=>{
+        await render();notify(photo?'Photo saved.':action==='remove'?'Document moved to Recently removed.':action==='restore'?'Document restored.':'Document saved.');
+      });
+    });
   };
 }
 function signOut(){
@@ -301,9 +362,10 @@ function signOut(){
 }
 document.querySelector('#access').onclick=signOut;
 window.addEventListener('archive-expired',signOut);
-async function signInWith(form,owner=false){
+async function signInWith(form,owner,report){
   const key=form.elements.key.value;form.elements.key.value='';
   role=await Archive.login(key,owner);
+  report('Loading your documents…');
   try{await reload();}catch(e){signOut();throw e;}
   await render(true);
 }
@@ -315,6 +377,7 @@ function closePreview() {
   render().then(()=>document.getElementById('toggle-'+placeId)?.focus());
 }
 dialog.addEventListener('cancel',e=>{
+  if(dialogBody.querySelector('form[data-working]')){e.preventDefault();return;}
   if(dialogBody.querySelector('.viewer')) {e.preventDefault();closePreview();}
 });
 document.addEventListener('click',e=>{
@@ -344,7 +407,9 @@ document.addEventListener('click',e=>{
     const form=dialogBody.querySelector('form');
     form.onsubmit=async event=>{
       event.preventDefault();
-      try{await signInWith(form,true);uploaderForm(action,id);}catch(e){(form.isConnected?form.querySelector('.error'):document.querySelector('#login .error')).textContent=e.message;}
+      await runForm(form,'Checking uploader key…',async report=>{
+        await signInWith(form,true,report);uploaderForm(action,id);
+      });
     };
     return;
   }
@@ -353,9 +418,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='login')return;
   e.preventDefault();
-  const form=e.target,submit=form.querySelector('button');if(submit.disabled)return;submit.disabled=true;
-  try{await signInWith(form);}catch(error){const field=document.querySelector('#login .error');if(field)field.textContent=error.message;}
-  finally{submit.disabled=false;}
+  const form=e.target;
+  await runForm(form,'Signing in…',report=>signInWith(form,false,report));
 });
 document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();main.focus();});
 window.addEventListener('hashchange',async event=>{

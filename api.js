@@ -38,7 +38,7 @@ const Archive = (() => {
     if(token)Promise.allSettled(['primary','backup'].map(side=>call(side,'logout')));
     token='';clearTimeout(expiryTimer);transfers.clear();
   }
-  async function read(row,table) {
+  async function read(row,table,progress) {
     const active=token;
     for(const side of ['primary','backup']){
       try{
@@ -50,6 +50,7 @@ const Archive = (() => {
           for(let i=0;i<decoded.length;i++)bytes[i]=decoded.charCodeAt(i);
           if(bytes.length!==Math.min(row.size-start,partSize))throw Error('Incomplete file.');
           chunks.push(bytes);
+          progress?.(Math.floor(100*(start+bytes.length)/row.size));
         }
         const blob=new Blob(chunks,{type:mimes[suffix(row.filename)] || 'application/octet-stream'});
         if(await digest(blob)!==row.sha)throw Error('File verification failed.');
