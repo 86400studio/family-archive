@@ -1,0 +1,1 @@
+globalThis.libraryEndpoints = {"primary":"https://script.google.com/macros/s/AKfycbxj_AdFv0o8aOe5LKI2BnISACwJM1Fqd3hqV9X_WCRxuURX2dTUfmSjqsNAeViboKY_/exec","backup":"https://script.google.com/macros/s/AKfycbwh6jL26nrwHVzxS6lAUjbvyB2GtrNPZ_5I9ooUqrC943-uixqz6IXgF_YCu_IC3AMv/exec"};
